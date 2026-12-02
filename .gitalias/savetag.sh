@@ -8,7 +8,7 @@
 # 用法: git savetag [--dry-run]. 请先自行提交发布资料.
 # 在 .git/config 文件中添加以下内容：
 # [alias]
-#     save = "!bash ./.gitalias/save.sh"
+#     save = "!bash ./.gitalias/savetag.sh"
 # 从当前提交读取版本, 只创建并推送该版本的注释标签.
 
 set -euo pipefail
