@@ -10,7 +10,8 @@ package consumer
 
 import (
 	"context"
-	"encoding/json"
+	jsonV1 "encoding/json"
+	jsonV2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -197,8 +198,8 @@ func parseMessageValue[T any](message redis.XMessage, msgKey string) (*T, error)
 		return nil, fmt.Errorf("failed to assert message as string %s", msgStr)
 	}
 
-	// 将消息序列化为结构体
-	if err := json.Unmarshal([]byte(msgStr), &valueStruct); err != nil {
+	// 按既有格式解析队列中任意类型的消息.
+	if err := jsonV2.Unmarshal([]byte(msgStr), &valueStruct, jsonV1.DefaultOptionsV1()); err != nil {
 		return nil, err
 	}
 

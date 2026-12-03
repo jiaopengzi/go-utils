@@ -10,7 +10,8 @@ package req
 
 import (
 	"encoding/base64"
-	"encoding/json"
+	jsonV1 "encoding/json"
+	jsonV2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/jiaopengzi/cert/core"
@@ -32,8 +33,8 @@ func EncryptJSON(data any, certPEM string) (string, string, error) {
 		return "", base64.URLEncoding.WithPadding(base64.NoPadding).EncodeToString(nonce), nil
 	}
 
-	// 序列化为 JSON.
-	jsonBytes, err := json.Marshal(data)
+	// 按既有 JSON 格式序列化任意调用方类型, 供旧版本解密端读取.
+	jsonBytes, err := jsonV2.Marshal(data, jsonV1.DefaultOptionsV1())
 	if err != nil {
 		return "", "", fmt.Errorf("marshal json: %w", err)
 	}
@@ -73,6 +74,6 @@ func DecryptJSON(encryptedB64, keyPEM string, dst any) error {
 		return fmt.Errorf("decrypt: %w", err)
 	}
 
-	// 反序列化到目标结构.
-	return json.Unmarshal(jsonBytes, dst)
+	// 保留既有解码语义及错误类型, 兼容旧密文和依赖字段类型错误的调用方.
+	return jsonV2.Unmarshal(jsonBytes, dst, jsonV1.DefaultOptionsV1())
 }

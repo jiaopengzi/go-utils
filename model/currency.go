@@ -9,7 +9,7 @@
 package model
 
 import (
-	"encoding/json"
+	jsonV2 "encoding/json/v2"
 	"fmt"
 )
 
@@ -52,31 +52,23 @@ func (c Currency) String() string {
 	}
 }
 
-// MarshalJSON 实现 json.Marshaler 接口, 将货币符号列化为包含 value 和 label 的 JSON 对象.
+// MarshalJSON 实现 jsonV2.Marshaler 接口, 将货币符号列化为包含 value 和 label 的 JSON 对象.
 // 返回值 []byte, JSON 编码后的字节切片; error, 出错时非 nil.
 func (c Currency) MarshalJSON() ([]byte, error) {
-	return json.Marshal(IntEnumJSON{
+	return jsonV2.Marshal(IntEnumJSON{
 		Value: int(c),
 		Label: c.String(),
 	})
 }
 
-// UnmarshalJSON 实现 json.Unmarshaler 接口, 支持整数或对象格式反序列化
+// UnmarshalJSON 实现 jsonV2.Unmarshaler 接口, 支持整数或对象格式反序列化
 func (c *Currency) UnmarshalJSON(data []byte) error {
-	// 先尝试整数格式
-	var intVal int
-	if err := json.Unmarshal(data, &intVal); err == nil {
-		*c = Currency(intVal)
-		return nil
-	}
-
-	// 再尝试对象格式 {"value": 1, "label": "..."}
-	var obj IntEnumJSON
-	if err := json.Unmarshal(data, &obj); err != nil {
+	value, err := unmarshalIntEnumValue(data)
+	if err != nil {
 		return err
 	}
 
-	*c = Currency(obj.Value)
+	*c = Currency(value)
 
 	return nil
 }

@@ -9,7 +9,7 @@
 package model
 
 import (
-	"encoding/json"
+	jsonV2 "encoding/json/v2"
 )
 
 // 交易类型
@@ -43,29 +43,23 @@ func (t TransactionType) String() string {
 	}
 }
 
-// MarshalJSON 实现 json.Marshaler 接口, 将流水表状态码序列化为包含 value 和 label 的 JSON 对象.
+// MarshalJSON 实现 jsonV2.Marshaler 接口, 将流水表状态码序列化为包含 value 和 label 的 JSON 对象.
 // 返回值 []byte, JSON 编码后的字节切片; error, 出错时非 nil.
 func (t TransactionType) MarshalJSON() ([]byte, error) {
-	return json.Marshal(IntEnumJSON{
+	return jsonV2.Marshal(IntEnumJSON{
 		Value: int(t),
 		Label: t.String(),
 	})
 }
 
-// UnmarshalJSON 实现 json.Unmarshaler 接口, 支持从整数或对象反序列化.
+// UnmarshalJSON 实现 jsonV2.Unmarshaler 接口, 支持从整数或对象反序列化.
 func (t *TransactionType) UnmarshalJSON(data []byte) error {
-	var intVal int
-	if err := json.Unmarshal(data, &intVal); err == nil {
-		*t = TransactionType(intVal)
-		return nil
-	}
-
-	var obj IntEnumJSON
-	if err := json.Unmarshal(data, &obj); err != nil {
+	value, err := unmarshalIntEnumValue(data)
+	if err != nil {
 		return err
 	}
 
-	*t = TransactionType(obj.Value)
+	*t = TransactionType(value)
 
 	return nil
 }

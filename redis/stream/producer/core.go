@@ -11,7 +11,8 @@ package producer
 
 import (
 	"context"
-	"encoding/json"
+	jsonV1 "encoding/json"
+	jsonV2 "encoding/json/v2"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -48,8 +49,8 @@ type BaseProducer[T any] struct {
 
 // AddMessageToStream 实现 Producer 接口方法, 添加消息到 stream, 并返回消息 ID
 func (p *BaseProducer[T]) AddMessageToStream(value T) (*StreamInfo, error) {
-	// 将 value 转换为 json 字符串
-	jsonBytes, err := json.Marshal(value)
+	// 按既有格式序列化任意消息类型, 供旧版本消费者读取.
+	jsonBytes, err := jsonV2.Marshal(value, jsonV1.DefaultOptionsV1())
 	if err != nil {
 		return nil, err
 	}

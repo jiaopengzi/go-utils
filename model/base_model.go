@@ -9,6 +9,9 @@
 package model
 
 import (
+	jsonV1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonV2 "encoding/json/v2"
 	"time"
 
 	"gorm.io/gorm"
@@ -44,4 +47,28 @@ func (BaseModelNoPrimarykey) TableName() string {
 type IntEnumJSON struct {
 	Value int    `json:"value"`
 	Label string `json:"label"`
+}
+
+// unmarshalIntEnumValue 从整数或包含 value 的历史 JSON 对象中读取枚举值.
+func unmarshalIntEnumValue(data []byte) (int, error) {
+	// 先尝试整数格式.
+	var value int
+	if err := jsonV2.Unmarshal(data, &value); err == nil {
+		return value, nil
+	}
+
+	// 再尝试对象格式 {"value": 1, "label": "..."}.
+	var obj IntEnumJSON
+	if err := jsonV2.Unmarshal(data, &obj,
+		jsonV2.MatchCaseInsensitiveNames(true),
+		jsonV1.MatchCaseSensitiveDelimiter(true),
+		jsonV1.MergeWithLegacySemantics(true),
+		jsonV1.ReportErrorsWithLegacySemantics(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	); err != nil {
+		return 0, err
+	}
+
+	return obj.Value, nil
 }

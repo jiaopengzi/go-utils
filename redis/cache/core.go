@@ -11,7 +11,8 @@ package cache
 
 import (
 	"context"
-	"encoding/json"
+	jsonV1 "encoding/json"
+	jsonV2 "encoding/json/v2"
 	"fmt"
 	"time"
 
@@ -116,8 +117,8 @@ func (c *Client) SetBool(ctx context.Context, key string, value bool, duration t
 
 // SetStringWithStruct 实现 Cacher 接口 SetStringWithStruct 方法 增 缓存数据 结构体
 func (c *Client) SetStringWithStruct(ctx context.Context, key string, value any, duration time.Duration) error {
-	// 将 value 序列化为 JSON 格式
-	valueJSON, err := json.Marshal(value)
+	// 以原有格式序列化任意调用方类型, 供逐字节缓存比较使用.
+	valueJSON, err := jsonV2.Marshal(value, jsonV1.DefaultOptionsV1())
 	if err != nil {
 		return err
 	}
@@ -148,8 +149,8 @@ func (c *Client) GetStringWithStruct(ctx context.Context, key string, value any)
 	if err != nil {
 		return err
 	}
-	// 将 JSON 字符串反序列化为 value 结构
-	return json.Unmarshal([]byte(valueJSON), value)
+	// 保留调用方类型的解码语义, 以读取迁移前写入的缓存.
+	return jsonV2.Unmarshal([]byte(valueJSON), value, jsonV1.DefaultOptionsV1())
 }
 
 // CheckString 实现 Cacher 接口 CheckString 方法 检查对应key的字符串是否等于 str
@@ -169,8 +170,8 @@ func (c *Client) CheckWithStruct(ctx context.Context, key string, value any) (bo
 	if err != nil {
 		return false, err
 	}
-	// 将 value 序列化为 JSON 格式
-	valueJSONTar, err := json.Marshal(value)
+	// 保持与历史缓存相同的字节格式以比较任意调用方类型.
+	valueJSONTar, err := jsonV2.Marshal(value, jsonV1.DefaultOptionsV1())
 	if err != nil {
 		return false, err
 	}

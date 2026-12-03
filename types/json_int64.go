@@ -9,17 +9,19 @@
 package types
 
 import (
-	"encoding/json"
+	jsonV1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonV2 "encoding/json/v2"
 	"strconv"
 )
 
 // JSONInt64 自定义类型，以 int64 形式解析字符串。
 type JSONInt64 int64
 
-// UnmarshalJSON 实现 JSONInt64 的 json.Unmarshaler 接口。
+// UnmarshalJSON 实现 JSONInt64 的 jsonV2.Unmarshaler 接口。
 func (u *JSONInt64) UnmarshalJSON(b []byte) error {
 	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
+	if err := jsonV2.Unmarshal(b, &s, jsonV1.ReportErrorsWithLegacySemantics(true), jsontext.AllowInvalidUTF8(true)); err != nil {
 		return err
 	}
 
@@ -38,9 +40,9 @@ func (u *JSONInt64) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// MarshalJSON 实现 JSONInt64 的 json.Marshaler 接口。
+// MarshalJSON 实现 JSONInt64 的 jsonV2.Marshaler 接口。
 func (u JSONInt64) MarshalJSON() ([]byte, error) {
-	return json.Marshal(strconv.FormatInt(int64(u), 10))
+	return jsonV2.Marshal(strconv.FormatInt(int64(u), 10))
 }
 
 // 将 JSONInt64 转换为 string
@@ -51,10 +53,10 @@ func (u JSONInt64) ToString() string {
 // JSONInt64Slice 自定义类型，以 int64 切片形式解析字符串切片。
 type JSONInt64Slice []int64
 
-// UnmarshalJSON 实现 JSONInt64Slice 的 json.UnmarshalJSON 接口。
+// UnmarshalJSON 实现 JSONInt64Slice 的 jsonV2.Unmarshaler 接口。
 func (u *JSONInt64Slice) UnmarshalJSON(b []byte) error {
 	var strSlice []string
-	if err := json.Unmarshal(b, &strSlice); err != nil {
+	if err := jsonV2.Unmarshal(b, &strSlice, jsonV1.ReportErrorsWithLegacySemantics(true), jsontext.AllowInvalidUTF8(true)); err != nil {
 		return err
 	}
 
@@ -79,12 +81,12 @@ func (u *JSONInt64Slice) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// MarshalJSON 实现 JSONInt64Slice 的 json.Marshaler 接口。
+// MarshalJSON 实现 JSONInt64Slice 的 jsonV2.Marshaler 接口。
 func (u JSONInt64Slice) MarshalJSON() ([]byte, error) {
 	strSlice := make([]string, len(u))
 	for i, v := range u {
 		strSlice[i] = strconv.FormatInt(v, 10)
 	}
 
-	return json.Marshal(strSlice)
+	return jsonV2.Marshal(strSlice)
 }

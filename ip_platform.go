@@ -9,7 +9,9 @@
 package utils
 
 import (
-	"encoding/json"
+	jsonV1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonV2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,7 +48,15 @@ func GetIPLocation(ip string) (*Location, error) {
 
 	var loc Location
 
-	err = json.Unmarshal(body, &loc)
+	// 保留 IP API 响应的字段名匹配及既有的解析错误类型.
+	err = jsonV2.Unmarshal(body, &loc,
+		jsonV2.MatchCaseInsensitiveNames(true),
+		jsonV1.MatchCaseSensitiveDelimiter(true),
+		jsonV1.MergeWithLegacySemantics(true),
+		jsonV1.ReportErrorsWithLegacySemantics(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
 	if err != nil {
 		return nil, err
 	}

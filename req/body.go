@@ -10,7 +10,8 @@ package req
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonV1 "encoding/json"
+	jsonV2 "encoding/json/v2"
 	"io"
 
 	"github.com/gin-gonic/gin"
@@ -46,8 +47,8 @@ func DecryptAndSetBody[T any](c *gin.Context, opt *SignOptions) error {
 		return err
 	}
 
-	// 将解密后的数据序列化为 JSON, 需要使用指针
-	jsonData, err := json.Marshal(&decryptedData)
+	// 使用指针按既有格式序列化任意调用方类型, 保留后续绑定行为.
+	jsonData, err := jsonV2.Marshal(&decryptedData, jsonV1.DefaultOptionsV1())
 	if err != nil {
 		return err
 	}
