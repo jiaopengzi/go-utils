@@ -5,6 +5,13 @@
 该格式基于 [Keep a Changelog](https://keepachangelog.com),
 本项目遵循 [语义化版本控制](https://semver.org/spec/v2.0.0.html)。
 
+## [v1.3.2] - 2026-12-28
+
+### Fix
+
+- 修复 Redis Stream 多个消费者并发退出时的数据竞争
+- 修复金额转换精度丢失及支付宝、微信支付退款单号关联问题
+
 ## [v1.3.1] - 2026-12-24
 
 ### Build
