@@ -9,6 +9,7 @@
 package utils
 
 import (
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -47,37 +48,47 @@ func StrToInt64(s string) int64 {
 	return v
 }
 
-// StrYuanToInt64Fen 将字符串包含小数的元转换为 int64 分
-// 例如 "12.34" 转换为 1234
-// 如果字符串无法转换为数字，则返回 0
-func StrYuanToInt64Fen(s string) int64 {
-	if s == "" {
-		return 0
+// ParseYuanToFen 按十进制定点金额解析元。仅接受可选正负号、整数及可选的一到两位小数。
+// 不对超出分精度的渠道金额做截断或舍入，调用方必须处理错误。
+func ParseYuanToFen(s string) (int64, error) {
+	whole, frac, decimal := strings.Cut(s, ".")
+	digits := whole
+	if strings.HasPrefix(digits, "-") || strings.HasPrefix(digits, "+") {
+		digits = digits[1:]
 	}
+	if digits == "" || decimal && (len(frac) == 0 || len(frac) > 2) {
+		return 0, errors.New("invalid yuan amount or precision")
+	}
+	// ParseInt 同时检查非数字和 int64 上下界，包括 MinInt64。
+	fen, err := strconv.ParseInt(whole+frac+"00"[:2-len(frac)], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return fen, nil
+}
 
-	// 将字符串转换为 float64
-	f, err := strconv.ParseFloat(s, 64)
+// StrYuanToInt64Fen 保留旧签名，非法金额返回 0。账务处理应使用 ParseYuanToFen。
+func StrYuanToInt64Fen(s string) int64 {
+	fen, err := ParseYuanToFen(s)
 	if err != nil {
 		return 0
 	}
-
-	// 将 float64 转换为 int64 分
-	return int64(f * 100)
+	return fen
 }
 
-// Int64FenToStrYuan 将 int64 转换为字符串包含小数的元
-// 例如 1234 转换为 "12.34"
-// 如果 int64 为 0，则返回 "0.00"
+// Int64FenToStrYuan 直接拆分十进制数字并固定输出两位小数，避免浮点损失。
 func Int64FenToStrYuan(i int64) string {
-	if i == 0 {
-		return "0.00"
+	s := strconv.FormatInt(i, 10)
+	sign := ""
+	if i < 0 {
+		sign = "-"
+		s = s[1:]
 	}
-
-	// 将 int64 转换为 float64
-	f := float64(i) / 100.0
-
-	// 将 float64 转换为字符串，保留两位小数
-	return strconv.FormatFloat(f, 'f', 2, 64)
+	if len(s) < 3 {
+		s = "00"[:3-len(s)] + s
+	}
+	n := len(s) - 2
+	return sign + s[:n] + "." + s[n:]
 }
 
 // StrToInt 将字符串转换为 int

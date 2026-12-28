@@ -60,7 +60,7 @@ type WeChatPayConfig struct {
 type WeChatPay struct {
 	Client      *core.Client // 微信支付客户端
 	PrivateKey  *rsa.PrivateKey
-	Conf        *WeChatPayConfig // 支付宝配置
+	Conf        *WeChatPayConfig // 微信支付配置
 	APIPath     string           // API 路径前缀 e.g. /api/v1
 	PayBasePath string           // 支付基础路由 e.g. /pay
 }
@@ -139,8 +139,15 @@ func (w *WeChatPay) Prepay(orderID uint64, amount int64, description, returnURL 
 
 // GetNotifyPayment 微信支付实现应答支付结果通知接口, 包含验签和获取支付结果
 func (w *WeChatPay) GetNotifyPayment(request *http.Request) (bool, *PaymentResult, error) {
-	// 验签和解析
-	transaction, err := validateParseNotifyRequest[payments.Transaction](w, request)
+	handler, err := w.notifyHandler()
+	if err != nil {
+		return false, nil, err
+	}
+	return w.parsePaymentNotification(handler, request)
+}
+
+func (w *WeChatPay) parsePaymentNotification(handler *notify.Handler, request *http.Request) (bool, *PaymentResult, error) {
+	transaction, err := validateParseNotifyRequest[payments.Transaction](handler, request)
 	if err != nil {
 		// 如果验签未通过，或者解密失败
 		return false, nil, fmt.Errorf("WeChatPay verify sign error: %w", err)
@@ -338,7 +345,7 @@ func (w *WeChatPay) Refund(orderID, refundID uint64, amount, refundAmount int64,
 	}
 
 	// 检查响应字段是否为 nil
-	if err = checkRefundFields(resp); err != nil {
+	if err = checkRefundFields(resp, orderID, refundID); err != nil {
 		return nil, fmt.Errorf("WeChatPay response fields are nil: %w", err)
 	}
 
@@ -351,6 +358,7 @@ func (w *WeChatPay) Refund(orderID, refundID uint64, amount, refundAmount int64,
 	// 成功发起后状态为退款中, 等待退款通知再更新状态
 	result := &RefundResult{
 		PayType:             PayTypeWechat, // 微信支付类型
+		MchID:               w.Conf.MchID,
 		RefundID:            refundID,
 		OrderID:             orderID,
 		TransactionID:       *resp.TransactionId,
@@ -390,21 +398,32 @@ type RefundNotifyWechat struct {
 
 // GetNotifyRefund 微信支付实现应答退款结果通知接口
 func (w *WeChatPay) GetNotifyRefund(request *http.Request) (bool, *RefundResult, error) {
-	// 验签和解析
-	refund, err := validateParseNotifyRequest[RefundNotifyWechat](w, request)
+	handler, err := w.notifyHandler()
+	if err != nil {
+		return false, nil, err
+	}
+	return w.parseRefundNotification(handler, request)
+}
+
+func (w *WeChatPay) parseRefundNotification(handler *notify.Handler, request *http.Request) (bool, *RefundResult, error) {
+	refund, err := validateParseNotifyRequest[RefundNotifyWechat](handler, request)
 	if err != nil {
 		// 如果验签未通过，或者解密失败
 		return false, nil, fmt.Errorf("WeChatPay verify sign error: %w", err)
 	}
 
 	// 对齐状态
+	if refund.MchID == "" || refund.MchID != w.Conf.MchID {
+		return false, nil, errors.New("wechat refund merchant mismatch")
+	}
 	state, err := parseRefundStatus(refund.RefundStatus)
 	if err != nil {
 		return false, nil, fmt.Errorf("WeChatPay parse refund status error: %w", err)
 	}
 
 	result := &RefundResult{
-		PayType:             PayTypeWechat,                         // 微信支付类型
+		PayType:             PayTypeWechat, // 微信支付类型
+		MchID:               refund.MchID,
 		RefundID:            utils.StrToUint64(refund.OutRefundNo), // 商户退款单号
 		OrderID:             utils.StrToUint64(refund.OutTradeNo),  // 商户订单号
 		TransactionID:       refund.TransactionID,
@@ -432,7 +451,7 @@ func (w *WeChatPay) QueryRefund(orderID, refundID uint64) (*RefundResult, error)
 	}
 
 	// 检查响应字段是否为 nil
-	if err = checkRefundFields(resp); err != nil {
+	if err = checkRefundFields(resp, orderID, refundID); err != nil {
 		return nil, fmt.Errorf("WeChatPay response fields are nil: %w", err)
 	}
 
@@ -443,7 +462,8 @@ func (w *WeChatPay) QueryRefund(orderID, refundID uint64) (*RefundResult, error)
 	}
 
 	result := &RefundResult{
-		PayType:             PayTypeWechat,       // 微信支付类型
+		PayType:             PayTypeWechat, // 微信支付类型
+		MchID:               w.Conf.MchID,
 		RefundID:            refundID,            // 商户退款单号
 		OrderID:             orderID,             // 商户订单号
 		TransactionID:       *resp.TransactionId, // 微信支付订单
@@ -456,14 +476,10 @@ func (w *WeChatPay) QueryRefund(orderID, refundID uint64) (*RefundResult, error)
 	return result, nil
 }
 
-// validateParseNotifyRequest 验签和解析微信支付通知请求, 包含支付和退款通知
-func validateParseNotifyRequest[T any](w *WeChatPay, request *http.Request) (*T, error) {
-	// 文档: https://github.com/wechatpay-apiv3/wechatpay-go/tree/main
-	ctx := context.Background()
-
-	// 1. 使用 `RegisterDownloaderWithPrivateKey` 注册下载器
+// notifyHandler 生产请求始终使用当前商户配置和平台证书验证通知。
+func (w *WeChatPay) notifyHandler() (*notify.Handler, error) {
 	err := downloader.MgrInstance().RegisterDownloaderWithPrivateKey(
-		ctx,
+		context.Background(),
 		w.PrivateKey,
 		w.Conf.MchCertificateSerialNumber,
 		w.Conf.MchID,
@@ -473,16 +489,16 @@ func validateParseNotifyRequest[T any](w *WeChatPay, request *http.Request) (*T,
 		return nil, fmt.Errorf("WeChatPay register downloader error: %w", err)
 	}
 
-	// 2. 获取商户号对应的微信支付平台证书访问器
+	// 获取商户号对应的微信支付平台证书访问器
 	certificateVisitor := downloader.MgrInstance().GetCertificateVisitor(w.Conf.MchID)
 
-	// 3. 使用证书访问器初始化 `notify.Handler`
-	handler := notify.NewNotifyHandler(w.Conf.APIv3Key, verifiers.NewSHA256WithRSAVerifier(certificateVisitor))
+	return notify.NewRSANotifyHandler(w.Conf.APIv3Key, verifiers.NewSHA256WithRSAVerifier(certificateVisitor))
+}
 
-	// 4. 验签和解析通知请求
+// validateParseNotifyRequest 验签并解密支付或退款通知。
+func validateParseNotifyRequest[T any](handler *notify.Handler, request *http.Request) (*T, error) {
 	t := new(T)
-
-	_, err = handler.ParseNotifyRequest(ctx, request, t)
+	_, err := handler.ParseNotifyRequest(request.Context(), request, t)
 	if err != nil {
 		// 如果验签未通过，或者解密失败
 		return nil, fmt.Errorf("WeChatPay verify sign error: %w", err)
@@ -507,9 +523,9 @@ func parseRefundStatus(status refunddomestic.Status) (RefundStatus, error) {
 	}
 }
 
-// checkRefundFields 检查退款响应字段是否为 nil
-func checkRefundFields(refund *refunddomestic.Refund) error {
-	if refund.Status == nil ||
+// checkRefundFields 核对渠道返回的商户单号，避免用请求参数掩盖响应不一致。
+func checkRefundFields(refund *refunddomestic.Refund, orderID, refundID uint64) error {
+	if refund == nil || refund.OutRefundNo == nil || refund.Status == nil ||
 		refund.OutTradeNo == nil ||
 		refund.TransactionId == nil ||
 		refund.RefundId == nil ||
@@ -519,5 +535,8 @@ func checkRefundFields(refund *refunddomestic.Refund) error {
 		return errors.New("response fields are nil")
 	}
 
+	if orderID == 0 || refundID == 0 || *refund.OutTradeNo != utils.Uint64ToStr(orderID) || *refund.OutRefundNo != utils.Uint64ToStr(refundID) {
+		return errors.New("wechat refund order or refund ID mismatch")
+	}
 	return nil
 }

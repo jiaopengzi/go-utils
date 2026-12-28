@@ -10,6 +10,7 @@ package pay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -157,10 +158,14 @@ func (a *Alipay) GetNotifyPayment(request *http.Request) (bool, *PaymentResult, 
 		return false, nil, fmt.Errorf("alipay trade status not success: %s", notif.TradeStatus)
 	}
 
+	amount, err := utils.ParseYuanToFen(notif.TotalAmount)
+	if err != nil {
+		return false, nil, fmt.Errorf("alipay notification amount: %w", err)
+	}
 	result := &PaymentResult{
 		PayType:       PayTypeAlipay, // 支付宝支付类型
 		OrderID:       utils.StrToUint64(notif.OutTradeNo),
-		TotalAmount:   utils.StrYuanToInt64Fen(notif.TotalAmount), // 转换为分
+		TotalAmount:   amount, // 转换为分
 		TransactionID: notif.TradeNo,
 		TradeState:    TradeStatePaid,
 		TradeType:     AlipayTradeTypePage,
@@ -219,7 +224,6 @@ func (a *Alipay) QueryPayment(orderID uint64) (*PaymentResult, error) {
 	result := &PaymentResult{
 		PayType:       PayTypeAlipay, // 支付宝支付类型
 		OrderID:       orderID,
-		TotalAmount:   utils.StrYuanToInt64Fen(resultQuery.TotalAmount), // 转换为分
 		TransactionID: resultQuery.TradeNo,
 		TradeType:     AlipayTradeTypePage,
 	}
@@ -231,6 +235,11 @@ func (a *Alipay) QueryPayment(orderID uint64) (*PaymentResult, error) {
 		result.TradeState = TradeStateUnpaid // 设置为未支付状态
 
 		return result, nil
+	}
+
+	result.TotalAmount, err = utils.ParseYuanToFen(resultQuery.TotalAmount)
+	if err != nil {
+		return nil, fmt.Errorf("alipay query payment amount: %w", err)
 	}
 
 	var state TradeState
@@ -283,31 +292,24 @@ func (a *Alipay) CloseOrder(orderID uint64) error {
 	return nil
 }
 
+// alipayRefundRequest 使用预留退款号关联申请、查询和重试。全额退款也显式传递，
+// 避免渠道按订单号记账而本地按另一退款号等待对账。
+func alipayRefundRequest(orderID, refundID uint64, amount, refundAmount int64, reason string) (alipay.TradeRefund, error) {
+	if orderID == 0 || refundID == 0 || refundAmount <= 0 || refundAmount > amount {
+		return alipay.TradeRefund{}, errors.New("invalid alipay refund request")
+	}
+	return alipay.TradeRefund{
+		OutTradeNo: utils.Uint64ToStr(orderID), OutRequestNo: utils.Uint64ToStr(refundID),
+		RefundReason: reason, RefundAmount: utils.Int64FenToStrYuan(refundAmount),
+	}, nil
+}
+
 // Refund 支付宝支付实现退款接口
 func (a *Alipay) Refund(orderID, refundID uint64, amount, refundAmount int64, reason string) (*RefundResult, error) {
-	refundAmountYuan := utils.Int64FenToStrYuan(refundAmount) // 将分转换为元，保留两位小数
-
-	// 默认当退款金额等于订单金额时，OutRequestNo 使用订单ID
-	outRequestNo := utils.Uint64ToStr(orderID)
-
-	// 网站端支付使用 TradePagePay
-	var p = alipay.TradeRefund{
-		OutTradeNo:   utils.Uint64ToStr(orderID),
-		RefundReason: reason,
-		RefundAmount: refundAmountYuan, // 退款金额，单位为元
+	p, err := alipayRefundRequest(orderID, refundID, amount, refundAmount, reason)
+	if err != nil {
+		return nil, err
 	}
-
-	// 文档: https://opendocs.alipay.com/open/357441a2_alipay.trade.fastpay.refund.query?scene=common&pathHash=01981dca
-	// 当退款金额小于订单金额时，需要传入 OutRequestNo
-	if refundAmount < amount {
-		// 当退款金额小于订单金额时，OutRequestNo 使用退款ID
-		outRequestNo = utils.Uint64ToStr(refundID)
-		p.OutRequestNo = outRequestNo
-	} else {
-		// 当退款金额等于订单金额时，OutRequestNo 使用订单ID
-		refundID = orderID
-	}
-
 	result, err := a.Client.TradeRefund(context.Background(), p)
 	if err != nil {
 		return nil, fmt.Errorf("alipay refund error: %w", err)
@@ -323,6 +325,9 @@ func (a *Alipay) Refund(orderID, refundID uint64, amount, refundAmount int64, re
 		return nil, fmt.Errorf("alipay refund failed: code %s, msg %s, sub_code %s, sub_msg %s", result.Code, result.Msg, result.SubCode, result.SubMsg)
 	}
 
+	if result.OutTradeNo != p.OutTradeNo || result.TradeNo == "" {
+		return nil, errors.New("alipay refund order mismatch")
+	}
 	zap.L().Debug("Alipay refund successful", zap.Uint64("order_id", orderID), zap.Uint64("refund_id", refundID))
 
 	// 和微信支付不同这里只要 result.Code.IsSuccess() 就表示退款请求成功
@@ -332,7 +337,7 @@ func (a *Alipay) Refund(orderID, refundID uint64, amount, refundAmount int64, re
 		RefundID:            refundID,
 		OrderID:             orderID,
 		TransactionID:       result.TradeNo,
-		RefundTransactionID: outRequestNo,        // 支付宝没有单独的退款交易ID, 所以使用商家的退款ID
+		RefundTransactionID: p.OutRequestNo,      // 支付宝没有单独的退款交易ID, 所以使用商家的退款ID
 		TotalAmount:         amount,              // 订单总金额，单位为分
 		RefundAmount:        refundAmount,        // 退款金额，单位为分
 		Reason:              reason,              // 退款原因
@@ -371,19 +376,30 @@ func (a *Alipay) QueryRefund(orderID, refundID uint64) (*RefundResult, error) {
 	}
 
 	// 状态对齐
+	if resultQuery.OutTradeNo != p.OutTradeNo || resultQuery.OutRequestNo != p.OutRequestNo || resultQuery.TradeNo == "" {
+		return nil, errors.New("alipay refund query identifiers mismatch")
+	}
 	if resultQuery.RefundStatus != AlipayTradeTypeRefundSuccess {
 		return nil, fmt.Errorf("alipay refund status not recognized: %s", resultQuery.RefundStatus)
 	}
 
+	total, err := utils.ParseYuanToFen(resultQuery.TotalAmount)
+	if err != nil {
+		return nil, fmt.Errorf("alipay refund total: %w", err)
+	}
+	refunded, err := utils.ParseYuanToFen(resultQuery.RefundAmount)
+	if err != nil {
+		return nil, fmt.Errorf("alipay refund amount: %w", err)
+	}
 	resultRefund := &RefundResult{
 		PayType:             PayTypeAlipay, // 支付宝支付类型
 		RefundID:            refundID,
 		OrderID:             orderID,
 		TransactionID:       resultQuery.TradeNo,
-		RefundTransactionID: resultQuery.OutRequestNo,                          // 支付宝没有单独的退款交易ID, 所以使用商家的退款ID
-		TotalAmount:         utils.StrYuanToInt64Fen(resultQuery.TotalAmount),  // 订单总金额，单位为分
-		RefundAmount:        utils.StrYuanToInt64Fen(resultQuery.RefundAmount), // 退款金额，单位为分
-		Status:              RefundStatusSuccess,                               // 退款状态
+		RefundTransactionID: resultQuery.OutRequestNo, // 支付宝没有单独的退款交易ID, 所以使用商家的退款ID
+		TotalAmount:         total,                    // 订单总金额，单位为分
+		RefundAmount:        refunded,                 // 退款金额，单位为分
+		Status:              RefundStatusSuccess,      // 退款状态
 	}
 
 	return resultRefund, nil
