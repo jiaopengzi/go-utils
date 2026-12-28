@@ -5,15 +5,17 @@
 该格式基于 [Keep a Changelog](https://keepachangelog.com),
 本项目遵循 [语义化版本控制](https://semver.org/spec/v2.0.0.html)。
 
+## [v1.3.4] - 2026-12-28
+
+### Feat
+
+- 新增 Gin 的 JSON v2 请求绑定及加密解密接口
+
 ## [v1.3.3] - 2026-12-28
 
 ### Build
 
 - gin 框架升级到 1.13.0
-
-### Feat
-
-- 新增 Gin 的 JSON v2 请求绑定及加密解密接口
 
 ## [v1.3.2] - 2026-12-28
 
