@@ -5,6 +5,12 @@
 该格式基于 [Keep a Changelog](https://keepachangelog.com),
 本项目遵循 [语义化版本控制](https://semver.org/spec/v2.0.0.html)。
 
+## [v1.3.3] - 2026-12-28
+
+### Build
+
+- gin 框架升级到 1.13.0
+
 ## [v1.3.2] - 2026-12-28
 
 ### Fix
