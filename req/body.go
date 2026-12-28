@@ -25,7 +25,7 @@ func BindEncryptedBody(c *gin.Context, opt *SignOptions) error {
 	}
 
 	var encryptedData EncryptedData
-	if err := c.ShouldBindJSON(&encryptedData); err != nil {
+	if err := c.ShouldBindWith(&encryptedData, JSONBinding{}); err != nil {
 		return err
 	}
 
@@ -34,8 +34,17 @@ func BindEncryptedBody(c *gin.Context, opt *SignOptions) error {
 	return nil
 }
 
-// DecryptAndSetBody 解密数据并写回请求体
+// DecryptAndSetBody 保留原始调用方的解码规则和写回格式。
 func DecryptAndSetBody[T any](c *gin.Context, opt *SignOptions) error {
+	return decryptAndSetBody[T](c, opt, jsonV1.DefaultOptionsV1())
+}
+
+// DecryptAndSetBodyV2 使用 v2 解析已验签的请求，仅将 DTO 中的字段写回请求体。
+func DecryptAndSetBodyV2[T any](c *gin.Context, opt *SignOptions) error {
+	return decryptAndSetBody[T](c, opt, jsonV2.DefaultOptionsV2())
+}
+
+func decryptAndSetBody[T any](c *gin.Context, opt *SignOptions, opts jsonV2.Options) error {
 	// 无加密数据时跳过
 	if opt.EncryptedData == "" {
 		return nil
@@ -43,17 +52,16 @@ func DecryptAndSetBody[T any](c *gin.Context, opt *SignOptions) error {
 
 	var decryptedData T
 
-	if err := DecryptJSON(opt.EncryptedData, opt.CertKey, &decryptedData); err != nil {
+	if err := decryptJSON(opt.EncryptedData, opt.CertKey, &decryptedData, opts); err != nil {
 		return err
 	}
 
-	// 使用指针按既有格式序列化任意调用方类型, 保留后续绑定行为.
-	jsonData, err := jsonV2.Marshal(&decryptedData, jsonV1.DefaultOptionsV1())
+	jsonData, err := jsonV2.Marshal(&decryptedData, opts)
 	if err != nil {
 		return err
 	}
 
-	// 将解密后的数据写回 body 供后续 ShouldBindJSON 使用
+	// 将解密后的数据写回 body 供后续参数绑定使用
 	c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonData))
 
 	return nil

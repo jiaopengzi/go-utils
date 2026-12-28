@@ -9,7 +9,6 @@
 package types
 
 import (
-	jsonV1 "encoding/json"
 	"encoding/json/jsontext"
 	jsonV2 "encoding/json/v2"
 	"strconv"
@@ -21,7 +20,7 @@ type JSONInt64 int64
 // UnmarshalJSON 实现 JSONInt64 的 jsonV2.Unmarshaler 接口。
 func (u *JSONInt64) UnmarshalJSON(b []byte) error {
 	var s string
-	if err := jsonV2.Unmarshal(b, &s, jsonV1.ReportErrorsWithLegacySemantics(true), jsontext.AllowInvalidUTF8(true)); err != nil {
+	if err := jsonV2.Unmarshal(b, &s, jsontext.AllowInvalidUTF8(true)); err != nil {
 		return err
 	}
 
@@ -56,7 +55,7 @@ type JSONInt64Slice []int64
 // UnmarshalJSON 实现 JSONInt64Slice 的 jsonV2.Unmarshaler 接口。
 func (u *JSONInt64Slice) UnmarshalJSON(b []byte) error {
 	var strSlice []string
-	if err := jsonV2.Unmarshal(b, &strSlice, jsonV1.ReportErrorsWithLegacySemantics(true), jsontext.AllowInvalidUTF8(true)); err != nil {
+	if err := jsonV2.Unmarshal(b, &strSlice, jsontext.AllowInvalidUTF8(true)); err != nil {
 		return err
 	}
 
