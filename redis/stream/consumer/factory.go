@@ -76,7 +76,7 @@ func ManageConsumers[T any](config *ConsumerConfig[T]) error {
 	for _, consumerInfo := range consumerInfos {
 		consumer.ConsumerName = consumerInfo.Name
 		go func(c BaseConsumer[T]) {
-			if err = c.RunConsumer(); err != nil {
+			if err := c.RunConsumer(); err != nil {
 				zap.L().Error("消费者运行错误", zap.Error(err), zap.String("consumerName", c.ConsumerName))
 				return
 			}
